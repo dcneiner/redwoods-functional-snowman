@@ -1,0 +1,41 @@
+import { useFrame } from '@react-three/fiber'
+import { Physics } from '@react-three/rapier'
+import { MathUtils } from 'three'
+import { climate } from '../lib/climate.ts'
+import { HERO_YAW } from '../lib/heroSpace.ts'
+import { CameraRig } from './CameraRig.tsx'
+import { Environment } from './Environment.tsx'
+import { Fridge } from './fridge/Fridge.tsx'
+import { Effects, Lighting } from './Lighting.tsx'
+import { Porch } from './Porch.tsx'
+import { Arms } from './snowman/Arms.tsx'
+import { Face } from './snowman/Face.tsx'
+import { Hat } from './snowman/Hat.tsx'
+import { Scarf } from './snowman/Scarf.tsx'
+import { Thermometer } from './Thermometer.tsx'
+
+export function Scene() {
+  useFrame((_, delta) => {
+    climate.temp = MathUtils.damp(climate.temp, climate.target, 12, delta)
+  })
+
+  return (
+    <>
+      <CameraRig />
+      <Lighting />
+      <group rotation={[0, HERO_YAW, 0]}>
+        <Environment />
+        <Porch />
+        <Thermometer />
+      </group>
+      <Physics>
+        <Fridge />
+      </Physics>
+      <Face />
+      <Hat />
+      <Scarf />
+      <Arms />
+      <Effects />
+    </>
+  )
+}
