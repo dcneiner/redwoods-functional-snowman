@@ -1,7 +1,9 @@
 import { RoundedBox } from '@react-three/drei'
+import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { lantern } from '../lib/lantern.ts'
 import { createSnowMaterial } from '../lib/snowMaterial.ts'
 
 type V3 = [number, number, number]
@@ -219,6 +221,17 @@ function Step() {
 /* ------------------------------------------------------------------ */
 
 function Lantern() {
+  useFrame(() => {
+    glassMat.emissiveIntensity = 2.2 * lantern.level
+    bulbMat.emissiveIntensity = 4 * lantern.level
+  })
+
+  const toggle = (event: ThreeEvent<MouseEvent>) => {
+    event.stopPropagation()
+    // A drag that happens to start and end here is an orbit, not a click.
+    if (event.delta <= 5) lantern.on = !lantern.on
+  }
+
   const arm = useMemo(() => {
     const curve = new THREE.CatmullRomCurve3(
       [
@@ -273,6 +286,21 @@ function Lantern() {
 
       {/* lantern body */}
       <group position={[lx, ly, lz]}>
+        {/* Generous invisible click area */}
+        <mesh
+          visible={false}
+          position={[0, 0.03, 0]}
+          onClick={toggle}
+          onPointerOver={(event) => {
+            event.stopPropagation()
+            document.body.style.cursor = 'pointer'
+          }}
+          onPointerOut={() => {
+            document.body.style.cursor = ''
+          }}
+        >
+          <boxGeometry args={[0.6, 1, 0.6]} />
+        </mesh>
         <mesh rotation={[0, Math.PI / 4, 0]} material={glassMat}>
           <cylinderGeometry args={[hwTop * 1.414 * 0.97, hwBot * 1.414 * 0.97, 0.42, 4]} />
         </mesh>

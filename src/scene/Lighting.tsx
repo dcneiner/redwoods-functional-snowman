@@ -1,11 +1,24 @@
+import { useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import type { DirectionalLight, PointLight } from 'three'
 import { Bloom, EffectComposer, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
+import { lantern } from '../lib/lantern.ts'
 import { HERO_YAW } from '../lib/heroSpace.ts'
 import { LANTERN_POSITION } from './Porch.tsx'
 
 /** Dusk: blue from the sky, pink from the horizon, amber from the porch. */
 export function Lighting() {
   const [x, y, z] = LANTERN_POSITION
+  const glow = useRef<PointLight>(null!)
+  const wash = useRef<DirectionalLight>(null!)
+
+  useFrame(() => {
+    glow.current.intensity = 5 * lantern.level
+    // The rest of the warm wash is sunset, so it stays when the lantern is off.
+    wash.current.intensity = 0.8 + 1.1 * lantern.level
+  })
+
   return (
     <>
       <hemisphereLight args={['#a9b6ff', '#9aa6f2', 1.1]} />
@@ -14,8 +27,8 @@ export function Lighting() {
         <directionalLight position={[6, 3, -6]} intensity={0.7} color="#ff9fb0" />
         {/* Warm wash from the porch side */}
         <directionalLight
+          ref={wash}
           position={[-6, 6, 5]}
-          intensity={1.9}
           color="#ffb05c"
           castShadow
           shadow-mapSize={[2048, 2048]}
@@ -28,7 +41,7 @@ export function Lighting() {
           shadow-intensity={0.75}
           shadow-normalBias={0.03}
         />
-        <pointLight position={[x, y, z]} intensity={5} color="#ffac50" decay={2} />
+        <pointLight ref={glow} position={[x, y, z]} color="#ffac50" decay={2} />
       </group>
     </>
   )

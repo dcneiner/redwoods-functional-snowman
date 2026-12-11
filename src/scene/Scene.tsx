@@ -3,7 +3,9 @@ import { Physics } from '@react-three/rapier'
 import { MathUtils } from 'three'
 import { climate } from '../lib/climate.ts'
 import { HERO_YAW } from '../lib/heroSpace.ts'
+import { lantern } from '../lib/lantern.ts'
 import { CameraRig } from './CameraRig.tsx'
+import { ClickBlockers } from './ClickBlockers.tsx'
 import { Environment } from './Environment.tsx'
 import { Fridge } from './fridge/Fridge.tsx'
 import { Effects, Lighting } from './Lighting.tsx'
@@ -17,6 +19,7 @@ import { Thermometer } from './Thermometer.tsx'
 export function Scene() {
   useFrame((_, delta) => {
     climate.temp = MathUtils.damp(climate.temp, climate.target, 12, delta)
+    lantern.level = MathUtils.damp(lantern.level, lantern.on ? 1 : 0, 10, delta)
   })
 
   return (
@@ -35,6 +38,7 @@ export function Scene() {
       <Hat />
       <Scarf />
       <Arms />
+      <ClickBlockers />
       <Effects />
     </>
   )
