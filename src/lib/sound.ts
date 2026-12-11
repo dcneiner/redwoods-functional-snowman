@@ -1,11 +1,13 @@
+import discoTrack from '../assets/disco.m4a'
 import { heat } from './climate.ts'
+import { disco } from './disco.ts'
 import { door } from './door.ts'
 import { lantern } from './lantern.ts'
 import { night } from './night.ts'
 import { wind } from './wind.ts'
 
 /**
- * Every sound is synthesized here with Web Audio; there are no audio files.
+ * Every sound is synthesized here with Web Audio, apart from the disco track.
  * Browsers only allow sound after the visitor interacts, so nothing is built
  * until start() is called from a click or key press.
  */
@@ -13,6 +15,12 @@ import { wind } from './wind.ts'
 const MUTED_KEY = 'snowman-muted'
 const FADE_IN = 2.5
 const VOLUME = 0.9
+const MUSIC_VOLUME = 0.6
+
+// The track repeats every 48 seconds. Looping from just after its start keeps
+// the seam clear of any silence the encoder added there.
+const LOOP_START = 0.5
+const LOOP_LENGTH = 48
 
 /** C to G: the five notes that Jingle Bells needs. */
 const BELL_NOTES = [523.25, 587.33, 659.26, 698.46, 783.99]
@@ -32,7 +40,9 @@ function createEngine() {
   // Continuous sounds fade in; one-off effects are heard straight away.
   const ambience = ctx.createGain()
   ambience.gain.value = 0
-  ambience.connect(master)
+  // Quieter while the disco's music plays
+  const background = ctx.createGain()
+  ambience.connect(background).connect(master)
 
   const gain = (to: AudioNode, value = 0) => {
     const node = ctx.createGain()
@@ -123,6 +133,40 @@ function createEngine() {
   const ease = (param: AudioParam, value: number, seconds = 0.12) =>
     param.setTargetAtTime(value, ctx.currentTime, seconds)
 
+  // Disco: fetched once someone starts playing the bells
+  let track: AudioBuffer | undefined
+  let loading = false
+  const loadTrack = async () => {
+    if (loading || track) return
+    loading = true
+    try {
+      const response = await fetch(discoTrack)
+      track = await ctx.decodeAudioData(await response.arrayBuffer())
+    } catch {
+      // The disco will just be silent; the next note tries again.
+    }
+    loading = false
+  }
+
+  let stopMusic: (() => void) | undefined
+  const startMusic = (buffer: AudioBuffer) => {
+    const out = gain(master, MUSIC_VOLUME)
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    source.loopStart = LOOP_START
+    source.loopEnd = LOOP_START + LOOP_LENGTH
+    source.connect(out)
+    // A beat's pause, so the last bell is heard
+    source.start(ctx.currentTime + 0.5)
+    source.onended = () => out.disconnect()
+    stopMusic = () => {
+      ease(out.gain, 0, 0.25)
+      source.stop(ctx.currentTime + 1.5)
+      stopMusic = undefined
+    }
+  }
+
   return {
     ctx,
     master,
@@ -131,6 +175,10 @@ function createEngine() {
 
     /** Follows the scene; called every frame. */
     update() {
+      if (!disco.on) stopMusic?.()
+      else if (track && !stopMusic) startMusic(track)
+      ease(background.gain, stopMusic ? 0.35 : 1, 0.4)
+
       const cold = heat()
       const n = night.level
 
@@ -165,6 +213,7 @@ function createEngine() {
 
     /** A small bell; `note` is 0 to 4, low to high. */
     bell(note: number) {
+      void loadTrack()
       const at = ctx.currentTime
       // Overtones fade faster than the note itself, as they do in metal
       for (const [overtone, level, decay] of [

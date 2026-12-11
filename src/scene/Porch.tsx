@@ -1,8 +1,9 @@
 import { RoundedBox } from '@react-three/drei'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { disco } from '../lib/disco.ts'
 import { lantern } from '../lib/lantern.ts'
 import { sound } from '../lib/sound.ts'
 import { createSnowMaterial } from '../lib/snowMaterial.ts'
@@ -222,16 +223,24 @@ function Step() {
 /* ------------------------------------------------------------------ */
 
 function Lantern() {
+  const bulb = useRef<THREE.Mesh>(null!)
   useFrame(() => {
-    glassMat.emissiveIntensity = 2.2 * lantern.level
+    // For the disco, the bulb makes way for the mirror ball and the glass clears
+    const plain = 1 - disco.level
+    glassMat.emissiveIntensity = 2.2 * lantern.level * plain
+    glassMat.opacity = 0.1 + 0.78 * plain
+    glassMat.depthWrite = disco.level < 0.5
     bulbMat.emissiveIntensity = 4 * lantern.level
+    bulb.current.scale.setScalar(Math.max(0.001, plain))
   })
 
   const toggle = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation()
     // A drag that happens to start and end here is an orbit, not a click.
     if (event.delta > 5) return
-    lantern.on = !lantern.on
+    // With the disco going, a click just brings the ordinary lantern back
+    if (disco.on) disco.on = false
+    else lantern.on = !lantern.on
     sound.lanternClick(lantern.on)
   }
 
@@ -307,7 +316,7 @@ function Lantern() {
         <mesh rotation={[0, Math.PI / 4, 0]} material={glassMat}>
           <cylinderGeometry args={[hwTop * 1.414 * 0.97, hwBot * 1.414 * 0.97, 0.42, 4]} />
         </mesh>
-        <mesh material={bulbMat}>
+        <mesh ref={bulb} material={bulbMat}>
           <sphereGeometry args={[0.085, 16, 12]} />
         </mesh>
         {corners.map(([a, b], i) => (

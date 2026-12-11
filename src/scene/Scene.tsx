@@ -9,6 +9,7 @@ import { sound } from '../lib/sound.ts'
 import { updateWind } from '../lib/wind.ts'
 import { CameraRig } from './CameraRig.tsx'
 import { ClickBlockers } from './ClickBlockers.tsx'
+import { Disco } from './Disco.tsx'
 import { Environment } from './Environment.tsx'
 import { Fridge } from './fridge/Fridge.tsx'
 import { Effects, Lighting } from './Lighting.tsx'
@@ -44,6 +45,7 @@ export function Scene() {
       <Hat />
       <Scarf />
       <Arms />
+      <Disco />
       <ClickBlockers />
       <Effects />
     </>

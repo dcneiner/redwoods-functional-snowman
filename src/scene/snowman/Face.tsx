@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { LatheGeometry, MathUtils, Quaternion, Vector2, Vector3, type Group } from 'three'
+import { hearNote } from '../../lib/disco.ts'
 import { sound } from '../../lib/sound.ts'
 
 const HEAD = { cy: 3.13, a: 0.74, b: 0.72 }
@@ -60,6 +61,7 @@ function Coal({ note, position, quaternion }: { note: number; position: Vector3;
           event.stopPropagation()
           group.current.scale.setScalar(1.45)
           sound.bell(note)
+          hearNote(note)
         }}
         onClick={(event) => event.stopPropagation()}
         onPointerOver={(event) => {

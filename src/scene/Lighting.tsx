@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { Color, MathUtils, type DirectionalLight, type HemisphereLight, type PointLight } from 'three'
 import { Bloom, EffectComposer, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
+import { disco } from '../lib/disco.ts'
 import { lantern } from '../lib/lantern.ts'
 import { night } from '../lib/night.ts'
 import { HERO_YAW } from '../lib/heroSpace.ts'
@@ -10,6 +11,8 @@ import { LANTERN_POSITION } from './Porch.tsx'
 
 const SKY = [new Color('#a9b6ff'), new Color('#6f86ff')] as const
 const RIM = [new Color('#ff9fb0'), new Color('#8ea8ff')] as const
+const LANTERN = new Color('#ffac50')
+const party = new Color()
 
 /** Dusk: blue from the sky, pink from the horizon, amber from the porch. */
 export function Lighting() {
@@ -27,10 +30,14 @@ export function Lighting() {
     rim.current.intensity = MathUtils.lerp(0.7, 1, n)
     rim.current.color.lerpColors(RIM[0], RIM[1], n)
     // The eye adjusts, so the lantern seems brighter after dark
-    glow.current.intensity = MathUtils.lerp(5, 8, n) * lantern.level
+    // and the disco dims it, so the coloured spots stand out
+    const d = disco.level
+    glow.current.intensity = MathUtils.lerp(5, 8, n) * lantern.level * (1 - 0.6 * d)
+    party.setHSL((disco.spin * 0.25) % 1, 0.9, 0.6)
+    glow.current.color.lerpColors(LANTERN, party, d)
     // The rest of the warm wash is sunset, so it stays when the lantern is off.
     wash.current.intensity =
-      MathUtils.lerp(0.8, 0, n) + MathUtils.lerp(1.1, 0.32, n) * lantern.level
+      MathUtils.lerp(0.8, 0, n) + MathUtils.lerp(1.1, 0.32, n) * lantern.level * (1 - 0.85 * d)
   })
 
   return (
