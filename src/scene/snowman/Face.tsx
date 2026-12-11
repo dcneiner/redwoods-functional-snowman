@@ -1,5 +1,7 @@
-import { useMemo } from 'react'
-import { LatheGeometry, Quaternion, Vector2, Vector3 } from 'three'
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { LatheGeometry, MathUtils, Quaternion, Vector2, Vector3, type Group } from 'three'
+import { sound } from '../../lib/sound.ts'
 
 const HEAD = { cy: 3.13, a: 0.74, b: 0.72 }
 const Z_AXIS = new Vector3(0, 0, 1)
@@ -34,6 +36,44 @@ function noseProfile() {
     pts.push(new Vector2(Math.max(tipR * Math.cos(a), 0.001), bodyEnd + tipR * Math.sin(a)))
   }
   return pts
+}
+
+/** A piece of the smile. Press it and it rings, left to right C D E F G. */
+function Coal({ note, position, quaternion }: { note: number; position: Vector3; quaternion: Quaternion }) {
+  const group = useRef<Group>(null!)
+
+  useFrame((_, delta) => {
+    group.current.scale.setScalar(MathUtils.damp(group.current.scale.x, 1, 9, delta))
+  })
+
+  return (
+    <group ref={group} position={position} quaternion={quaternion}>
+      <mesh scale={[1, 1, 0.7]} castShadow receiveShadow>
+        <sphereGeometry args={[0.05, 24, 18]} />
+        <meshStandardMaterial color="#17171c" roughness={0.35} metalness={0.1} />
+      </mesh>
+      {/* Generous invisible hit area */}
+      <mesh
+        visible={false}
+        onPointerDown={(event) => {
+          if (event.nativeEvent.button !== 0) return
+          event.stopPropagation()
+          group.current.scale.setScalar(1.45)
+          sound.bell(note)
+        }}
+        onClick={(event) => event.stopPropagation()}
+        onPointerOver={(event) => {
+          event.stopPropagation()
+          document.body.style.cursor = 'pointer'
+        }}
+        onPointerOut={() => {
+          document.body.style.cursor = ''
+        }}
+      >
+        <sphereGeometry args={[0.08, 16, 12]} />
+      </mesh>
+    </group>
+  )
 }
 
 export function Face() {
@@ -76,10 +116,7 @@ export function Face() {
       </group>
 
       {smile.map((c, i) => (
-        <mesh key={i} position={c.p} quaternion={c.q} scale={[1, 1, 0.7]} castShadow receiveShadow>
-          <sphereGeometry args={[0.05, 24, 18]} />
-          <meshStandardMaterial color="#17171c" roughness={0.35} metalness={0.1} />
-        </mesh>
+        <Coal key={i} note={i} position={c.p} quaternion={c.q} />
       ))}
     </group>
   )

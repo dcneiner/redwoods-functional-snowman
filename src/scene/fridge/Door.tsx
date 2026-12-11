@@ -8,7 +8,9 @@ import {
   type RapierRigidBody,
 } from '@react-three/rapier'
 import { CatmullRomCurve3, MathUtils, TubeGeometry, Vector3 } from 'three'
+import { door as doorState } from '../../lib/door.ts'
 import { grabCursor, startDrag } from '../../lib/drag.ts'
+import { sound } from '../../lib/sound.ts'
 import { createSlab } from '../../lib/slab.ts'
 import { FACE_Z, OPENING_HEIGHT, OPENING_WIDTH, OPENING_Y } from './dimensions.ts'
 
@@ -18,6 +20,8 @@ const START_ANGLE = MathUtils.degToRad(35)
 const LATCH_ANGLE = MathUtils.degToRad(10)
 const CLICK_PIXELS = 5
 const DRAG_STEPS = 12
+/** Slower knocks than this, in radians per second, make no sound. */
+const QUIET_SPEED = 0.15
 
 const HINGE: [number, number, number] = [0.82, OPENING_Y, FACE_Z + 0.005]
 const WIDTH = OPENING_WIDTH + 0.1
@@ -34,6 +38,7 @@ export function Door() {
   const door = useRef<RapierRigidBody>(null!)
   const target = useRef(START_ANGLE)
   const applied = useRef(Number.NaN)
+  const isShut = useRef(false)
   const { camera, gl, controls } = useThree()
 
   const joint = useRevoluteJoint(frame, door, [
@@ -96,6 +101,17 @@ export function Door() {
     const body = door.current
     const angle = doorAngle(body)
     const stop = MathUtils.clamp(angle, 0, MAX_ANGLE)
+    // Going by the last step's speed, as hitting the stop has already killed this one's
+    const lastSpeed = doorState.speed
+    doorState.angle = stop
+    doorState.speed = body.angvel().y
+    if (!isShut.current && stop < 0.01) {
+      isShut.current = true
+      if (lastSpeed < -QUIET_SPEED) sound.shut(Math.min(1, -lastSpeed / 2))
+    } else if (isShut.current && stop > 0.03) {
+      isShut.current = false
+      sound.unseal()
+    }
     if (angle === stop) return
     body.setRotation({ x: 0, y: Math.sin(stop / 2), z: 0, w: Math.cos(stop / 2) }, true)
     const spin = body.angvel().y

@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { lantern } from '../lib/lantern.ts'
+import { sound } from '../lib/sound.ts'
 import { createSnowMaterial } from '../lib/snowMaterial.ts'
 
 type V3 = [number, number, number]
@@ -229,7 +230,9 @@ function Lantern() {
   const toggle = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation()
     // A drag that happens to start and end here is an orbit, not a click.
-    if (event.delta <= 5) lantern.on = !lantern.on
+    if (event.delta > 5) return
+    lantern.on = !lantern.on
+    sound.lanternClick(lantern.on)
   }
 
   const arm = useMemo(() => {

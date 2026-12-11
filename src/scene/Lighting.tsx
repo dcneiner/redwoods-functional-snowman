@@ -1,30 +1,44 @@
 import { useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import type { DirectionalLight, PointLight } from 'three'
+import { Color, MathUtils, type DirectionalLight, type HemisphereLight, type PointLight } from 'three'
 import { Bloom, EffectComposer, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
 import { lantern } from '../lib/lantern.ts'
+import { night } from '../lib/night.ts'
 import { HERO_YAW } from '../lib/heroSpace.ts'
 import { LANTERN_POSITION } from './Porch.tsx'
+
+const SKY = [new Color('#a9b6ff'), new Color('#6f86ff')] as const
+const RIM = [new Color('#ff9fb0'), new Color('#8ea8ff')] as const
 
 /** Dusk: blue from the sky, pink from the horizon, amber from the porch. */
 export function Lighting() {
   const [x, y, z] = LANTERN_POSITION
   const glow = useRef<PointLight>(null!)
+  const sky = useRef<HemisphereLight>(null!)
+  const rim = useRef<DirectionalLight>(null!)
   const wash = useRef<DirectionalLight>(null!)
 
   useFrame(() => {
-    glow.current.intensity = 5 * lantern.level
+    const n = night.level
+    sky.current.intensity = MathUtils.lerp(1.1, 0.34, n)
+    sky.current.color.lerpColors(SKY[0], SKY[1], n)
+    // The sunset's rim light becomes moonlight
+    rim.current.intensity = MathUtils.lerp(0.7, 1, n)
+    rim.current.color.lerpColors(RIM[0], RIM[1], n)
+    // The eye adjusts, so the lantern seems brighter after dark
+    glow.current.intensity = MathUtils.lerp(5, 8, n) * lantern.level
     // The rest of the warm wash is sunset, so it stays when the lantern is off.
-    wash.current.intensity = 0.8 + 1.1 * lantern.level
+    wash.current.intensity =
+      MathUtils.lerp(0.8, 0, n) + MathUtils.lerp(1.1, 0.32, n) * lantern.level
   })
 
   return (
     <>
-      <hemisphereLight args={['#a9b6ff', '#9aa6f2', 1.1]} />
+      <hemisphereLight ref={sky} args={['#a9b6ff', '#9aa6f2']} />
       <group rotation={[0, HERO_YAW, 0]}>
         {/* Last of the sunset, from behind on the right */}
-        <directionalLight position={[6, 3, -6]} intensity={0.7} color="#ff9fb0" />
+        <directionalLight ref={rim} position={[6, 3, -6]} />
         {/* Warm wash from the porch side */}
         <directionalLight
           ref={wash}

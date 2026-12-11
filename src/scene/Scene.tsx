@@ -4,6 +4,9 @@ import { MathUtils } from 'three'
 import { climate } from '../lib/climate.ts'
 import { HERO_YAW } from '../lib/heroSpace.ts'
 import { lantern } from '../lib/lantern.ts'
+import { night } from '../lib/night.ts'
+import { sound } from '../lib/sound.ts'
+import { updateWind } from '../lib/wind.ts'
 import { CameraRig } from './CameraRig.tsx'
 import { ClickBlockers } from './ClickBlockers.tsx'
 import { Environment } from './Environment.tsx'
@@ -20,6 +23,9 @@ export function Scene() {
   useFrame((_, delta) => {
     climate.temp = MathUtils.damp(climate.temp, climate.target, 12, delta)
     lantern.level = MathUtils.damp(lantern.level, lantern.on ? 1 : 0, 10, delta)
+    night.level = MathUtils.damp(night.level, night.on ? 1 : 0, 2.5, delta)
+    updateWind(Math.min(delta, 0.1))
+    sound.update()
   })
 
   return (

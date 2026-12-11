@@ -1,6 +1,9 @@
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { fromHero } from '../lib/heroSpace.ts'
+import { night } from '../lib/night.ts'
+import { wind } from '../lib/wind.ts'
 import { createSnowMaterial } from '../lib/snowMaterial.ts'
 
 /* ------------------------------------------------------------------ */
@@ -89,6 +92,8 @@ void main() {
 
 const SKY_FRAG = /* glsl */ `
 uniform float uTime;
+uniform float uNight;
+uniform vec3 uMoon;
 uniform vec3 uPeach;
 uniform vec3 uPink;
 uniform vec3 uLilac;
@@ -153,6 +158,26 @@ void main() {
   vec3 cc = mix(uCloudA, uCloudB, fbm(q * 0.6 + 9.0));
   col = mix(col, cc, c);
 
+  if (uNight > 0.001) {
+    // stars: one per random cell, hidden by clouds and the haze low down
+    vec3 cell = d * 110.0;
+    vec3 id = floor(cell);
+    float pick = h3(id + 11.3);
+    vec3 offset = 0.5 + 0.3 * (vec3(h3(id + 1.7), h3(id + 5.1), h3(id + 8.9)) - 0.5);
+    float size = 0.16 + 0.2 * h3(id + 3.3);
+    float star = step(0.9, pick) * (1.0 - smoothstep(0.0, size, length(fract(cell) - offset)));
+    float twinkle = 0.75 + 0.25 * sin(uTime * (1.0 + 3.0 * h3(id + 2.2)) + pick * 400.0);
+    col += uNight * vec3(0.85, 0.9, 1.0) * star * twinkle * 2.2 * smoothstep(0.5, 5.0, el) * (1.0 - c);
+
+    // moon: a lit disc with faint seas and a soft halo
+    float away = degrees(acos(clamp(dot(d, uMoon), -1.0, 1.0)));
+    col += uNight * vec3(0.45, 0.55, 0.9) * 0.5 * exp(-max(away - 0.9, 0.0) * 0.8);
+    if (away < 1.0) {
+      float seas = 0.45 + 0.55 * smoothstep(0.3, 0.6, fbm(d * 75.0));
+      col = mix(col, vec3(0.95, 0.93, 0.86) * seas, uNight * (1.0 - smoothstep(0.94, 1.0, away)));
+    }
+  }
+
   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
 
   gl_FragColor = vec4(col, 1.0);
@@ -160,7 +185,44 @@ void main() {
 }
 `
 
+/** In the open sky to the right of the hat in the opening view. */
+const MOON_DIRECTION = fromHero(
+  Math.sin(THREE.MathUtils.degToRad(9.2)),
+  Math.tan(THREE.MathUtils.degToRad(8.2)),
+  -Math.cos(THREE.MathUtils.degToRad(9.2)),
+).normalize()
+
+/** Each sky colour at dusk and at night. */
+const SKY_COLORS = Object.entries({
+  uPeach: ['#ff9a70', '#33457f'],
+  uPink: ['#d28ea8', '#28386f'],
+  uLilac: ['#8672c4', '#18245a'],
+  uPeri: ['#626cc4', '#0f1845'],
+  uTop: ['#5f6dc0', '#070c2a'],
+  uFar: ['#8f86c4', '#1d2856'],
+  uDeep: ['#7580c0', '#121a40'],
+  uCloudA: ['#e592b0', '#2c3a72'],
+  uCloudB: ['#9a80cc', '#202c62'],
+}).map(([name, [dusk, dark]]) => ({
+  name,
+  dusk: new THREE.Color(dusk),
+  dark: new THREE.Color(dark),
+}))
+
+/** Toggles night, but only if nothing solid is in front of the sky. */
+function onSkyClick(event: ThreeEvent<MouseEvent>, scene: THREE.Scene) {
+  if (event.delta > 5) return // an orbit drag
+  const solid: THREE.Object3D[] = []
+  scene.traverseVisible((object) => {
+    if ((object as THREE.Mesh).isMesh) solid.push(object)
+  })
+  const raycaster = new THREE.Raycaster(event.ray.origin, event.ray.direction)
+  const [nearest] = raycaster.intersectObjects(solid, false)
+  if (nearest?.object === event.eventObject) night.on = !night.on
+}
+
 function Sky() {
+  const scene = useThree((state) => state.scene)
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -172,24 +234,25 @@ function Sky() {
         toneMapped: false,
         uniforms: {
           uTime: { value: 0 },
-          uPeach: { value: new THREE.Color('#ff9a70') },
-          uPink: { value: new THREE.Color('#d28ea8') },
-          uLilac: { value: new THREE.Color('#8672c4') },
-          uPeri: { value: new THREE.Color('#626cc4') },
-          uTop: { value: new THREE.Color('#5f6dc0') },
-          uFar: { value: new THREE.Color('#8f86c4') },
-          uDeep: { value: new THREE.Color('#7580c0') },
-          uCloudA: { value: new THREE.Color('#e592b0') },
-          uCloudB: { value: new THREE.Color('#9a80cc') },
+          uNight: { value: 0 },
+          uMoon: { value: MOON_DIRECTION },
+          ...Object.fromEntries(
+            SKY_COLORS.map(({ name, dusk }) => [name, { value: dusk.clone() }]),
+          ),
         },
       }),
     [],
   )
   useFrame((state) => {
     material.uniforms.uTime.value = state.clock.elapsedTime
+    material.uniforms.uNight.value = night.level
+    for (const { name, dusk, dark } of SKY_COLORS) {
+      material.uniforms[name].value.lerpColors(dusk, dark, night.level)
+    }
   })
+  // Drawn after the solid objects, so the shader skips the pixels they cover.
   return (
-    <mesh renderOrder={-1000} frustumCulled={false}>
+    <mesh renderOrder={1000} frustumCulled={false} onClick={(event) => onSkyClick(event, scene)}>
       <sphereGeometry args={[60, 48, 32]} />
       <primitive object={material} attach="material" />
     </mesh>
@@ -415,27 +478,43 @@ function Treeline() {
 
 const SNOW_VERT = /* glsl */ `
 attribute float aSize;
+attribute float aRank;
 uniform float uScale;
+uniform float uAmount;
+uniform vec3 uVelocity;
 varying float vA;
+varying vec2 vStreak;
+varying float vStretch;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   float d = max(-mv.z, 0.1);
-  gl_PointSize = clamp(aSize * uScale / d, 1.5, 36.0);
-  vA = smoothstep(0.6, 3.0, d);
+  // Motion blur: stretch each flake along the way it is moving on screen
+  vec2 travel = (modelViewMatrix * vec4(uVelocity, 0.0)).xy;
+  float speed = length(travel);
+  vStretch = 1.0 + min(speed * 0.45, 2.2);
+  vStreak = speed > 0.001 ? travel / speed : vec2(1.0, 0.0);
+  gl_PointSize = clamp(aSize * uScale / d, 1.5, 36.0) * vStretch;
+  // Harder wind brings more flakes into the air
+  vA = smoothstep(0.6, 3.0, d) * (1.0 - smoothstep(uAmount - 0.1, uAmount, aRank));
 }
 `
 const SNOW_FRAG = /* glsl */ `
 uniform sampler2D uMap;
 varying float vA;
+varying vec2 vStreak;
+varying float vStretch;
 void main() {
-  vec4 t = texture2D(uMap, gl_PointCoord);
+  vec2 p = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);
+  vec2 q = vec2(dot(p, vStreak), dot(p, vec2(-vStreak.y, vStreak.x)) * vStretch);
+  if (abs(q.y) > 0.5) discard;
+  vec4 t = texture2D(uMap, q + 0.5);
   gl_FragColor = vec4(0.97, 0.96, 1.0, t.a * vA * 0.9);
 }
 `
 
 function Snowfall() {
-  const COUNT = 520
+  const COUNT = 2600
   const W = 26
   const H = 10
   const data = useMemo(() => {
@@ -444,10 +523,12 @@ function Snowfall() {
     const speed = new Float32Array(COUNT)
     const phase = new Float32Array(COUNT)
     const size = new Float32Array(COUNT)
+    const rank = new Float32Array(COUNT)
     for (let i = 0; i < COUNT; i++) {
       base[i * 3] = (rnd() - 0.5) * W
       base[i * 3 + 1] = rnd() * H
       base[i * 3 + 2] = (rnd() - 0.5) * W
+      rank[i] = i / COUNT
       speed[i] = 0.22 + rnd() * 0.35
       phase[i] = rnd() * Math.PI * 2
       size[i] = 0.035 + Math.pow(rnd(), 2.2) * 0.075
@@ -455,6 +536,7 @@ function Snowfall() {
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(base), 3))
     geometry.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
+    geometry.setAttribute('aRank', new THREE.BufferAttribute(rank, 1))
     return { base, speed, phase, geometry }
   }, [])
 
@@ -479,7 +561,7 @@ function Snowfall() {
       depthWrite: false,
       fog: false,
       toneMapped: false,
-      uniforms: { uMap: { value: map }, uScale: { value: 800 } },
+      uniforms: { uMap: { value: map }, uScale: { value: 800 }, uAmount: { value: 0.4 }, uVelocity: { value: new THREE.Vector3() } },
     })
   }, [])
 
@@ -492,14 +574,22 @@ function Snowfall() {
     const attr = data.geometry.getAttribute('position') as THREE.BufferAttribute
     const arr = attr.array as Float32Array
     const b = data.base
+    const s = wind.strength
+    const blow = 0.1 + 6.5 * s ** 2
+    const lift = 1 + 1.2 * s
+    const flutter = 1 - 0.6 * s
+    material.uniforms.uAmount.value = 0.1 + 0.95 * s ** 1.6
+    material.uniforms.uVelocity.value.set(blow, -0.4 * lift, 0)
     for (let i = 0; i < COUNT; i++) {
-      b[i * 3] += 0.12 * dt
+      // Everything streams the same way, lighter flakes a little faster
+      b[i * 3] += blow * (0.7 + data.speed[i]) * dt
       if (b[i * 3] > W / 2) b[i * 3] -= W
-      b[i * 3 + 1] -= data.speed[i] * dt
+      b[i * 3 + 1] -= data.speed[i] * lift * dt
       if (b[i * 3 + 1] < 0) b[i * 3 + 1] += H
       const p = data.phase[i]
-      arr[i * 3] = b[i * 3] + Math.sin(t * 0.35 + p) * 0.5
-      arr[i * 3 + 1] = b[i * 3 + 1]
+      arr[i * 3] = b[i * 3] + Math.sin(t * 0.35 + p) * 0.5 * flutter
+      // Gusts toss the flakes up and down as they go by
+      arr[i * 3 + 1] = b[i * 3 + 1] + Math.sin(t * 2.3 + p * 3) * 0.22 * s
       arr[i * 3 + 2] = b[i * 3 + 2] + Math.cos(t * 0.27 + p * 1.7) * 0.4
     }
     attr.needsUpdate = true
