@@ -94,6 +94,7 @@ const SKY_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uNight;
 uniform vec3 uMoon;
+uniform float uMoonlight;
 uniform vec3 uPeach;
 uniform vec3 uPink;
 uniform vec3 uLilac;
@@ -158,7 +159,7 @@ void main() {
   vec3 cc = mix(uCloudA, uCloudB, fbm(q * 0.6 + 9.0));
   col = mix(col, cc, c);
 
-  if (uNight > 0.001) {
+  if (max(uNight, uMoonlight) > 0.001) {
     // stars: one per random cell, hidden by clouds and the haze low down
     vec3 cell = d * 110.0;
     vec3 id = floor(cell);
@@ -171,10 +172,10 @@ void main() {
 
     // moon: a lit disc with faint seas and a soft halo
     float away = degrees(acos(clamp(dot(d, uMoon), -1.0, 1.0)));
-    col += uNight * vec3(0.45, 0.55, 0.9) * 0.5 * exp(-max(away - 0.9, 0.0) * 0.8);
+    col += uMoonlight * (0.3 + 0.7 * uNight) * vec3(0.45, 0.55, 0.9) * 0.5 * exp(-max(away - 0.9, 0.0) * 0.8);
     if (away < 1.0) {
       float seas = 0.45 + 0.55 * smoothstep(0.3, 0.6, fbm(d * 75.0));
-      col = mix(col, vec3(0.95, 0.93, 0.86) * seas, uNight * (1.0 - smoothstep(0.94, 1.0, away)));
+      col = mix(col, vec3(0.95, 0.93, 0.86) * seas, uMoonlight * (1.0 - smoothstep(0.94, 1.0, away)));
     }
   }
 
@@ -185,12 +186,29 @@ void main() {
 }
 `
 
-/** In the open sky to the right of the hat in the opening view. */
-const MOON_DIRECTION = fromHero(
-  Math.sin(THREE.MathUtils.degToRad(9.2)),
-  Math.tan(THREE.MathUtils.degToRad(8.2)),
-  -Math.cos(THREE.MathUtils.degToRad(9.2)),
-).normalize()
+const MOON_TRAVEL = 1.8 // seconds to rise or set
+/** Degrees. Up, it sits in the open sky to the right of the hat in the opening view. */
+const MOON = { across: 9.2, up: 8.2, down: -7, drift: 4.5 }
+
+/** Moves the moon along its arc: up from the left, down to the right. */
+function moveMoon(direction: THREE.Vector3, moon: { risen: number; side: number }, delta: number) {
+  // It only changes sides at either end, so reversing midway doesn't make it jump.
+  if (moon.risen === 0) moon.side = -1
+  else if (moon.risen === 1) moon.side = 1
+  const step = Math.min(delta, 0.1) / MOON_TRAVEL
+  moon.risen = THREE.MathUtils.clamp(moon.risen + (night.on ? step : -step), 0, 1)
+
+  const height = Math.sin((moon.risen * Math.PI) / 2)
+  const up = THREE.MathUtils.lerp(MOON.down, MOON.up, height)
+  const across = THREE.MathUtils.degToRad(MOON.across + moon.side * MOON.drift * (1 - moon.risen))
+  direction
+    .copy(
+      fromHero(Math.sin(across), Math.tan(THREE.MathUtils.degToRad(up)), -Math.cos(across)),
+    )
+    .normalize()
+  // Fades only once it is down behind the horizon
+  return THREE.MathUtils.smoothstep(up, -6.5, -4)
+}
 
 /** Each sky colour at dusk and at night. */
 const SKY_COLORS = Object.entries({
@@ -235,7 +253,8 @@ function Sky() {
         uniforms: {
           uTime: { value: 0 },
           uNight: { value: 0 },
-          uMoon: { value: MOON_DIRECTION },
+          uMoon: { value: new THREE.Vector3(0, -1, 0) },
+          uMoonlight: { value: 0 },
           ...Object.fromEntries(
             SKY_COLORS.map(({ name, dusk }) => [name, { value: dusk.clone() }]),
           ),
@@ -243,9 +262,12 @@ function Sky() {
       }),
     [],
   )
-  useFrame((state) => {
-    material.uniforms.uTime.value = state.clock.elapsedTime
-    material.uniforms.uNight.value = night.level
+  const moon = useRef({ risen: 0, side: -1 })
+  useFrame((state, delta) => {
+    const { uTime, uNight, uMoon, uMoonlight } = material.uniforms
+    uTime.value = state.clock.elapsedTime
+    uNight.value = night.level
+    uMoonlight.value = moveMoon(uMoon.value, moon.current, delta)
     for (const { name, dusk, dark } of SKY_COLORS) {
       material.uniforms[name].value.lerpColors(dusk, dark, night.level)
     }
